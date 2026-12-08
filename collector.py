@@ -510,3 +510,133 @@ class Collector:
             "detail_via_jina": via_jina,
             "detail_deferred": deferred,
         }
+
+    # ------------------------------------------------- hot_comments backfill
+    def backfill_hot_comments(self, topic_ids: list[int]) -> dict:
+        """Re-read topic JSON for already-detailed topics and store ONLY
+        `hot_comments`, `media` and the `hot_comments_backfill` attempt marker.
+
+        Same pacing as ensure_details (detail_delay_s, challenge wait, skip-direct after
+        repeated challenges, jina fallback, consecutive-failure / cooldown early stop).
+        Never writes body_text / detail_fetched / detail_source / source_version.
+        """
+        cfg_fetch = self.cfg["fetch"]
+        max_consecutive = int(cfg_fetch.get("detail_max_consecutive_failures", 5))
+        skip_direct_after = int(cfg_fetch.get("skip_direct_after_challenges", 2))
+        ok = failed = via_jina = deferred = skipped = 0
+        consecutive_failures = 0
+        direct_challenges = 0
+        skip_direct = False
+        written: list[int] = []
+        targets = list(topic_ids)
+        for index, tid in enumerate(targets):
+            if http_util.cooldown_remaining() > _COOLDOWN_ABORT_S:
+                deferred = len(targets) - index
+                self.log(f"hot_comments backfill: linux.do cooling down; {deferred} deferred")
+                break
+            topic = self.store.get(tid)
+            if not topic or not topic.get("detail_fetched") or isinstance(topic.get("hot_comments"), list):
+                skipped += 1
+                continue
+            detail = None
+            via = None
+            direct_err = None
+            if not skip_direct:
+                try:
+                    detail = self.detail_direct(tid)
+                    via = "direct"
+                    direct_challenges = 0
+                except Exception as exc:
+                    direct_err = exc
+                    if getattr(exc, "is_challenge", False):
+                        direct_challenges += 1
+                        self.log(f"hot_comments backfill {tid} challenged ({exc}); retrying direct after wait")
+                        time.sleep(float(cfg_fetch.get("challenge_wait_s", 8)))
+                        try:
+                            detail = self.detail_direct(tid)
+                            via = "direct"
+                            direct_challenges = 0
+                        except Exception as exc2:
+                            direct_err = exc2
+                            direct_challenges += 1
+                        if direct_challenges >= skip_direct_after:
+                            skip_direct = True
+                            self.log(
+                                f"direct detail path rate-limited ({direct_challenges} challenges); "
+                                "using the proxy for the rest of this backfill"
+                            )
+            if detail is None:
+                time.sleep(float(cfg_fetch.get("jina_delay_s", 4.0)))
+                try:
+                    detail = self.detail_jina(tid)
+                    via = "jina"
+                    via_jina += 1
+                except Exception as exc:
+                    failed += 1
+                    consecutive_failures += 1
+                    self._mark_backfill_attempt(tid, status="failed", via=None,
+                                                error=f"{exc}"[:200], direct_error=str(direct_err)[:200])
+                    self.store.add_failure(
+                        "hot_comments_backfill", f"{exc}",
+                        context={"topic_id": tid, "via": "jina", "direct_error": str(direct_err)[:200]},
+                    )
+                    self.log(f"hot_comments backfill {tid} failed (direct+jina): {exc}")
+                    cooling = http_util.cooldown_remaining() > _COOLDOWN_ABORT_S
+                    if consecutive_failures >= max_consecutive or cooling:
+                        deferred = len(targets) - index - 1
+                        self.log(f"hot_comments backfill stopped early; {deferred} deferred to the next cycle")
+                        break
+                    time.sleep(float(cfg_fetch.get("detail_delay_s", 2.2)))
+                    continue
+            self._write_backfill_result(tid, detail, via)
+            written.append(tid)
+            ok += 1
+            consecutive_failures = 0
+            if ok % int(cfg_fetch.get("save_every", 5)) == 0:
+                self.store.save()
+            time.sleep(float(cfg_fetch.get("detail_delay_s", 2.2)))
+        self.store.save()
+        return {
+            "hot_comments_backfill_selected": len(targets),
+            "hot_comments_backfill_ok": ok,
+            "hot_comments_backfill_failed": failed,
+            "hot_comments_backfill_via_jina": via_jina,
+            "hot_comments_backfill_deferred": deferred,
+            "hot_comments_backfill_skipped": skipped,
+            "hot_comments_backfill_ids": written,
+        }
+
+    def _backfill_marker(self, topic: dict, **fields) -> dict:
+        from hot_comments_backfill import MARKER
+        from store import now_iso
+
+        previous = topic.get(MARKER) if isinstance(topic.get(MARKER), dict) else {}
+        marker = dict(previous)
+        marker["attempts"] = int(previous.get("attempts") or 0) + 1
+        marker["at"] = now_iso()
+        marker.update(fields)
+        return marker
+
+    def _mark_backfill_attempt(self, tid: int, **fields) -> None:
+        from hot_comments_backfill import MARKER
+
+        with self.store.lock:
+            topic = self.store.data["topics"].get(str(tid))
+            if topic:
+                topic[MARKER] = self._backfill_marker(topic, **fields)
+
+    def _write_backfill_result(self, tid: int, detail: dict, via: str | None) -> None:
+        """Narrow write: hot_comments, media, attempt marker only (no source_version touch)."""
+        from hot_comments_backfill import MARKER
+
+        hot = detail.get("hot_comments")
+        with self.store.lock:
+            topic = self.store.data["topics"].get(str(tid))
+            if not topic:
+                return
+            topic["hot_comments"] = list(hot) if isinstance(hot, list) else []
+            if isinstance(detail.get("media"), list) and detail.get("media"):
+                topic["media"] = list(detail["media"])
+            topic[MARKER] = self._backfill_marker(
+                topic, status="ok", via=via, hot_comments=len(topic["hot_comments"])
+            )
