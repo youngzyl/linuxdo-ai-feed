@@ -157,6 +157,7 @@ class Pipeline:
                 self.store.section_update("filter", ok=None)
 
             if do_detail:
+                need = []
                 try:
                     flex_cfg = self.cfg.get('future_flex') or {}
                     budget = max(0, int(self.cfg["fetch"].get("detail_max_per_cycle", 40)))
@@ -221,6 +222,42 @@ class Pipeline:
                 except Exception as exc:
                     self.store.add_failure("detail_cycle", f"{type(exc).__name__}: {exc}")
                     self.log(f"detail phase failed (non-fatal): {exc}")
+                # Paced hot_comments backfill for already-detailed snapshot topics. Uses only
+                # what is left of this cycle's detail budget (own cap: ~5).
+                try:
+                    from hot_comments_backfill import backfill_budget, select_backfill_candidates
+
+                    detail_budget = max(0, int(self.cfg["fetch"].get("detail_max_per_cycle", 40)))
+                    bf_budget = backfill_budget(
+                        self.cfg["fetch"], detail_budget=detail_budget, detail_used=len(need or [])
+                    )
+                    if bf_budget:
+                        bf_ids = select_backfill_candidates(
+                            self.store.topics(),
+                            limit=bf_budget,
+                            max_attempts=int(self.cfg["fetch"].get("hot_comments_backfill_max_attempts", 3)),
+                        )
+                        if bf_ids:
+                            self.log(
+                                f"hot_comments backfill: selected {len(bf_ids)} (budget {bf_budget}): {bf_ids}"
+                            )
+                            bf = self.collector.backfill_hot_comments(bf_ids)
+                            fetch_summary.update(bf)
+                            self.store.section_replace("fetch", **fetch_summary)
+                            self.store.save()
+                            self.log(
+                                "hot_comments backfill: ok {ok} failed {failed} via_jina {jina} "
+                                "deferred {deferred} written {ids}".format(
+                                    ok=bf["hot_comments_backfill_ok"],
+                                    failed=bf["hot_comments_backfill_failed"],
+                                    jina=bf["hot_comments_backfill_via_jina"],
+                                    deferred=bf["hot_comments_backfill_deferred"],
+                                    ids=bf["hot_comments_backfill_ids"],
+                                )
+                            )
+                except Exception as exc:
+                    self.store.add_failure("hot_comments_backfill_cycle", f"{type(exc).__name__}: {exc}")
+                    self.log(f"hot_comments backfill failed (non-fatal): {exc}")
 
             # clear the "new" flag used by the UI animation bookkeeping
             fetch_summary["finished_at"] = fetch_summary.get("finished_at") or now_iso()

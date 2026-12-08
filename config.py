@@ -64,6 +64,11 @@ DEFAULTS: dict = {
         "body_cap": 4000,
         "detail_max_per_cycle": 15,
         "max_pages": 6,
+        # Paced hot_comments/media backfill for already-detailed snapshot topics. Opt-in;
+        # enabled only in the runtime config used by serve.
+        "hot_comments_backfill_enabled": False,
+        "hot_comments_backfill_max_per_cycle": 5,
+        "hot_comments_backfill_max_attempts": 3,
     },
     "filter": {
         "enabled": True,
