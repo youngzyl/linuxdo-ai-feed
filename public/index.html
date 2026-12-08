@@ -23,6 +23,7 @@
     <div class="masthead__tools">
       <button class="btn" type="button" id="refresh">刷新</button>
       <button class="btn" type="button" id="density" aria-pressed="false">紧凑</button>
+      <button class="btn" type="button" id="tagfilter" aria-expanded="false" aria-controls="tagpanel" aria-pressed="false" title="按 linux.do 标签筛选">标签</button>
       <button class="btn" type="button" id="all-lane" aria-pressed="true" title="收起全部栏">全部</button>
       <button class="btn btn--ghost" type="button" id="owner" aria-describedby="authchip" data-owner="off">管理</button>
     </div>
@@ -43,6 +44,20 @@
     <p class="chip chip--warn" id="warnchip" hidden>需要关注</p>
   </div>
 </header>
+
+<section class="wrap tagpanel" id="tagpanel" aria-labelledby="tagpanel-title" hidden>
+  <div class="tagpanel__bar">
+    <p class="label" id="tagpanel-title">标签筛选</p>
+    <input class="tagpanel__search" id="tagsearch" type="search" placeholder="查找标签" aria-label="查找标签" autocomplete="off" spellcheck="false">
+    <p class="tagpanel__status" id="tagstatus" role="status" aria-live="polite"></p>
+    <button class="btn btn--ghost" type="button" id="tagclear" disabled>清除筛选</button>
+    <button class="btn btn--ghost" type="button" id="tagclose">收起</button>
+  </div>
+  <p class="tagpanel__hint">可多选；列表只显示带有任一所选标签的帖子，三栏同时生效。</p>
+  <div class="tagpanel__selected" id="tagselected" aria-label="已选标签" hidden></div>
+  <div class="tagpanel__list" id="taglist" role="group" aria-label="可选标签"></div>
+  <p class="tagpanel__none" id="tagnone" hidden>没有匹配的标签。</p>
+</section>
 
 <nav class="wrap tabs" id="tabs" role="tablist" aria-label="列表切换">
   <button class="tab" type="button" role="tab" id="tab-all" aria-selected="true" aria-controls="board" data-tab="all">全部</button>
@@ -114,7 +129,7 @@
   </label>
 </aside>
 
-<script src="runtime-config.js?v=20261209-hot-comments" defer></script>
-<script src="app.js?v=20261209-hot-comments" defer></script>
+<script src="runtime-config.js?v=20261209-tag-filter" defer></script>
+<script src="app.js?v=20261209-tag-filter" defer></script>
 </body>
 </html>
