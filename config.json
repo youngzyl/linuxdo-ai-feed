@@ -12,7 +12,13 @@
   "request_timeout_s": 30,
   "fetch": {
     "attempts": 5,
-    "backoff_s": [5, 20, 60, 180, 420],
+    "backoff_s": [
+      5,
+      20,
+      60,
+      180,
+      420
+    ],
     "jitter": 0.2,
     "detail_delay_s": 2.2,
     "page_gap_s": 2.5,
@@ -38,9 +44,18 @@
     "batch_size": 8,
     "body_chars": 1200,
     "attempts": 3,
-    "backoff_s": [4, 12, 30],
+    "backoff_s": [
+      4,
+      12,
+      30
+    ],
     "timeout_s": 180,
     "temperature": 0,
-    "zdr": true
+    "zdr": true,
+    "provider": "commandcode"
+  },
+  "future_flex": {
+    "enabled": false,
+    "images_enabled": false
   }
 }

@@ -16,6 +16,24 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _build_filter(cfg: dict, store, logger):
+    """Select filter backend: future_flex (opt-in), Gemini Decision 1, or CommandCode."""
+    flex_cfg = cfg.get('future_flex') or {}
+    if type(flex_cfg.get('enabled', False)) is not bool:
+        raise ValueError('future_flex.enabled must be boolean')
+    if flex_cfg.get('enabled'):
+        if flex_cfg.get('images_enabled') is not True:
+            raise ValueError('future_flex requires images_enabled=true')
+        if not cfg.get('filter', {}).get('enabled', True):
+            raise ValueError('future_flex requires filter.enabled')
+        from future_flex import FutureFlex
+        return FutureFlex(cfg, store, logger)
+    from decision_filter import DecisionFilter, is_decision_filter_config
+    if is_decision_filter_config(cfg):
+        return DecisionFilter(cfg, store, logger)
+    return Filter(cfg, store, logger)
+
+
 class Pipeline:
     def __init__(self, cfg: dict, store, logger):
         self.cfg = cfg
@@ -24,18 +42,7 @@ class Pipeline:
         self.store = store
         self.log = logger
         self.collector = Collector(cfg, store, logger)
-        flex_cfg = cfg.get('future_flex') or {}
-        if type(flex_cfg.get('enabled', False)) is not bool:
-            raise ValueError('future_flex.enabled must be boolean')
-        if flex_cfg.get('enabled'):
-            if flex_cfg.get('images_enabled') is not True:
-                raise ValueError('future_flex requires images_enabled=true')
-            if not cfg.get('filter', {}).get('enabled', True):
-                raise ValueError('future_flex requires filter.enabled')
-            from future_flex import FutureFlex
-            self.filter = FutureFlex(cfg, store, logger)
-        else:
-            self.filter = Filter(cfg, store, logger)
+        self.filter = _build_filter(cfg, store, logger)
         self.lock = threading.Lock()
         self.cycle_lock = CycleLock(DATA_DIR / ".cycle.lock")
         self.running = False

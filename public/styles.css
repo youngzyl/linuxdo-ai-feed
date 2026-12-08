@@ -715,6 +715,38 @@ body {
 .drawer__reason { margin: var(--s2) 0 0; font: 400 15px/1.6 var(--serif); color: var(--fg); }
 .drawer__summary { margin: var(--s1) 0 0; font-size: 13.5px; color: var(--dim); }
 
+
+.drawer__hot {
+  margin: var(--s2) 0 0;
+  padding: 0 0 var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.drawer__hotlist {
+  list-style: none;
+  margin: var(--s1) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s1);
+}
+.drawer__hotitem {
+  margin: 0;
+  padding: var(--s1);
+  border-radius: 8px;
+  background: var(--panel-2, var(--panel));
+}
+.drawer__hotmeta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.drawer__hotexcerpt {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .drawer__body {
   margin: var(--s4) 0 0;
   max-height: 44vh;

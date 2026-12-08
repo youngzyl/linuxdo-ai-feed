@@ -205,9 +205,12 @@ def topic_detail(topic: dict) -> dict:
     /api/state carries `has_body` instead of `body_text`, so the drawer fetches the one body
     it is about to show from here. The field set is fixed and copied: no `author`, no detail
     bookkeeping, no source fingerprint, and no live reference to the store's dict.
+
+    Optional `hot_comments` (top replies by heat) is included when the collector stored them,
+    for the preview drawer. See CONTRACT.md §1.1 / hot_comments.
     """
     body = topic.get("body_text") or ""
-    return {
+    payload = {
         "id": int(topic.get("id") or 0),
         "title": topic.get("title") or "",
         "url": topic.get("url") or "",
@@ -223,6 +226,11 @@ def topic_detail(topic: dict) -> dict:
         "category": topic.get("category") or "",
         "tags": list(topic.get("tags") or []),
     }
+    hot = topic.get("hot_comments")
+    if isinstance(hot, list) and hot:
+        # Copy rows so callers cannot mutate store state through the response.
+        payload["hot_comments"] = [dict(row) for row in hot if isinstance(row, dict)]
+    return payload
 
 
 class App:
