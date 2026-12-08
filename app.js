@@ -29,6 +29,7 @@
     lsAllLane: 'linuxdo-ai.all-lane',
     lsDrawerSize: 'linuxdo-ai.drawer-size',
     lsRead: 'linuxdo-ai.read',
+    lsTagFilter: 'linuxdo-ai.tag-filter', /* U10: selected linux.do tags (JSON string array) */
     ssOwner: 'linuxdo-ai.ownerToken',
     readCap: 1000,        /* bounded browser-local read set (oldest ids are dropped) */
     bodyCap: 50,          /* bounded in-memory body cache (oldest entry is dropped) */
@@ -147,7 +148,16 @@
     dSize: $('#d-size'),
     owner: $('#owner'),
     authchip: $('#authchip'),
-    opstatus: $('#opstatus')
+    opstatus: $('#opstatus'),
+    tagfilter: $('#tagfilter'),
+    tagpanel: $('#tagpanel'),
+    tagsearch: $('#tagsearch'),
+    tagstatus: $('#tagstatus'),
+    tagclear: $('#tagclear'),
+    tagclose: $('#tagclose'),
+    tagselected: $('#tagselected'),
+    taglist: $('#taglist'),
+    tagnone: $('#tagnone')
   };
 
   const S = {
@@ -174,7 +184,13 @@
     laneGen: 0,          /* bumped on every render: the ordered-lane cache is void */
     laneCache: null,
     laneCacheGen: -1,
-    selfScrollY: null    /* the scrollY our own density compensation produced (never a reader scroll) */
+    selfScrollY: null,   /* the scrollY our own density compensation produced (never a reader scroll) */
+    /* U10 — browser-local list filter by linux.do topic tags (OR). List UX only: never sent
+       to the API and never touches scoring/Decision. */
+    tagFilter: new Set(),
+    tagCounts: new Map(), /* tag -> topics in the loaded state carrying it */
+    tagCountsFor: null,   /* the S.data object tagCounts was built from */
+    tagQuery: ''
   };
 
   let hoverTimer = 0;
@@ -329,17 +345,24 @@
   /* per-column empty explanations; on mobile only the visible list gets one.
      Membership: 1 全部 = every topic that is not 精选, 2 精选 = picked, 3 收藏 = bookmarked. */
   function updateEmpties() {
-    const topics = S.data ? S.data.topics : [];
+    const topics = visibleTopics();
+    const filtered = tagFilterActive();
     const picked = topics.filter((t) => t.state === 'picked').length;
+    const ids = new Set(topics.map((t) => t.id));
     let bookmarked = 0;
-    S.queue.forEach((id) => { if (S.topics.has(id)) bookmarked += 1; });
+    S.queue.forEach((id) => { if (ids.has(id)) bookmarked += 1; });
     const show = { c1: false, c2: false, c3: false };
 
     if (!S.data || el.board.hidden) {
       el.empties.hidden = true;
       return;
     }
-    if (isDesktop()) {
+    if (filtered && topics.length === 0 && S.data.topics.length > 0) {
+      /* U10: the filter removed every row — one notice, not three copies of it. It goes in
+         the first visible column (the desktop 全部 lane can be collapsed). */
+      if (allLaneCollapsed()) show.c2 = true;
+      else show.c1 = true;
+    } else if (isDesktop()) {
       show.c1 = topics.length - picked === 0;
       show.c2 = picked === 0;
       show.c3 = bookmarked === 0;
@@ -351,7 +374,11 @@
       show.c3 = bookmarked === 0;
     }
 
-    el.emptyC1.textContent = topics.length ? '所有帖子都已进入精选。' : '还没有抓到帖子。';
+    const noMatch = filtered && topics.length === 0 && S.data.topics.length > 0;
+    el.emptyC1.textContent = noMatch && show.c1 ? TAG_EMPTY_COPY
+      : (topics.length ? '所有帖子都已进入精选。' : '还没有抓到帖子。');
+    el.emptyC2.textContent = noMatch && show.c2 ? TAG_EMPTY_COPY : '中栏还没有精选的帖子。';
+    el.emptyC3.textContent = noMatch ? TAG_EMPTY_COPY : '右栏还没有收藏的帖子。';
     el.emptyC1.hidden = !show.c1;
     el.emptyC2.hidden = !show.c2;
     el.emptyC3.hidden = !show.c3;
@@ -500,6 +527,220 @@
 
   function pickedIds(data) {
     return data.topics.filter((t) => t.state === 'picked').map((t) => t.id);
+  }
+
+  /* ------------------------------------------------ U10 tag filter (list UX) */
+  /* Client-side only, built from the tags already present in the loaded /api/state payload
+     (no API helper). A topic stays when it carries ANY selected tag (OR); an empty selection
+     shows everything. The same filtered row list feeds all three columns, so the row
+     alignment between 全部 / 精选 / 收藏 is unchanged. The selection lives in localStorage
+     under CFG.lsTagFilter, next to the other UI preferences (density, all-lane, drawer size). */
+  const TAG_EMPTY_COPY = '没有带所选标签的帖子。';
+  const TAG_FILTER_CAP = 50;   /* defensive bound on the stored selection */
+
+  function topicTags(t) {
+    if (!t || !Array.isArray(t.tags)) return [];
+    const out = [];
+    t.tags.forEach((x) => {
+      if (typeof x !== 'string') return;
+      const name = x.trim();
+      if (name && out.indexOf(name) < 0) out.push(name);
+    });
+    return out;
+  }
+
+  function tagFilterActive() {
+    return S.tagFilter.size > 0;
+  }
+
+  function topicMatchesTagFilter(t) {
+    if (!tagFilterActive()) return true;
+    const tags = topicTags(t);
+    for (let i = 0; i < tags.length; i++) {
+      if (S.tagFilter.has(tags[i])) return true;
+    }
+    return false;
+  }
+
+  function visibleTopics() {
+    const topics = S.data && Array.isArray(S.data.topics) ? S.data.topics : [];
+    if (!tagFilterActive()) return topics;
+    return topics.filter(topicMatchesTagFilter);
+  }
+
+  function loadTagFilter() {
+    try {
+      const raw = localStorage.getItem(CFG.lsTagFilter);
+      if (!raw) return new Set();
+      const arr = JSON.parse(raw);
+      const out = new Set();
+      (Array.isArray(arr) ? arr : []).forEach((x) => {
+        if (typeof x === 'string' && x.trim() && out.size < TAG_FILTER_CAP) out.add(x.trim());
+      });
+      return out;
+    } catch (err) {
+      return new Set();   /* malformed JSON or storage blocked — no filter */
+    }
+  }
+
+  function saveTagFilter() {
+    try {
+      if (S.tagFilter.size) localStorage.setItem(CFG.lsTagFilter, JSON.stringify(Array.from(S.tagFilter)));
+      else localStorage.removeItem(CFG.lsTagFilter);
+    } catch (err) { /* storage disabled — in-memory only */ }
+  }
+
+  /* distinct tags in the loaded state with topic counts; recomputed once per snapshot */
+  function refreshTagCounts() {
+    if (S.tagCountsFor === S.data) return;
+    const counts = new Map();
+    (S.data && Array.isArray(S.data.topics) ? S.data.topics : []).forEach((t) => {
+      topicTags(t).forEach((name) => counts.set(name, (counts.get(name) || 0) + 1));
+    });
+    S.tagCounts = counts;
+    S.tagCountsFor = S.data;
+  }
+
+  function selectedTagList() {
+    return Array.from(S.tagFilter);
+  }
+
+  function syncTagFilterButton() {
+    if (!el.tagfilter) return;
+    const n = S.tagFilter.size;
+    el.tagfilter.textContent = n ? '标签 · ' + n : '标签';
+    el.tagfilter.setAttribute('aria-pressed', n ? 'true' : 'false');
+    el.tagfilter.title = n
+      ? '按标签筛选（任一）：' + selectedTagList().join('、')
+      : '按 linux.do 标签筛选';
+  }
+
+  function renderTagSelected() {
+    if (!el.tagselected) return;
+    const sel = selectedTagList();
+    el.tagselected.hidden = sel.length === 0;
+    const frag = document.createDocumentFragment();
+    sel.forEach((name) => {
+      const chip = document.createElement('span');
+      chip.className = 'tagchip';
+      const label = document.createElement('span');
+      label.textContent = name;
+      chip.appendChild(label);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'tagchip__x';
+      x.dataset.tag = name;
+      x.setAttribute('aria-label', '移除标签 ' + name);
+      x.title = '移除标签 ' + name;
+      x.textContent = '×';
+      chip.appendChild(x);
+      frag.appendChild(chip);
+    });
+    el.tagselected.replaceChildren(frag);
+  }
+
+  function renderTagOptions() {
+    if (!el.taglist) return;
+    refreshTagCounts();
+    const q = S.tagQuery.trim().toLowerCase();
+    const names = new Set(S.tagCounts.keys());
+    S.tagFilter.forEach((name) => names.add(name));   /* a stored tag absent now stays removable */
+    const options = Array.from(names)
+      .filter((name) => !q || name.toLowerCase().indexOf(q) >= 0)
+      .sort((a, b) => {
+        const d = (S.tagCounts.get(b) || 0) - (S.tagCounts.get(a) || 0);
+        return d || a.localeCompare(b, 'zh-Hans-CN');
+      });
+    const frag = document.createDocumentFragment();
+    options.forEach((name) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tagopt';
+      btn.dataset.tag = name;
+      const on = S.tagFilter.has(name);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const label = document.createElement('span');
+      label.className = 'tagopt__name';
+      label.textContent = name;
+      const count = document.createElement('span');
+      count.className = 'tagopt__count';
+      count.textContent = String(S.tagCounts.get(name) || 0);
+      btn.appendChild(label);
+      btn.appendChild(count);
+      frag.appendChild(btn);
+    });
+    el.taglist.replaceChildren(frag);
+    if (el.tagnone) {
+      el.tagnone.hidden = options.length > 0;
+      el.tagnone.textContent = S.data ? '没有匹配的标签。' : '列表还没加载，稍后再试。';
+    }
+  }
+
+  function syncTagStatus() {
+    if (!el.tagstatus) return;
+    if (!tagFilterActive()) {
+      el.tagstatus.textContent = S.tagCounts.size ? S.tagCounts.size + ' 个标签' : '';
+    } else {
+      const shown = visibleTopics().length;
+      const total = S.data && Array.isArray(S.data.topics) ? S.data.topics.length : 0;
+      el.tagstatus.textContent = '已选 ' + S.tagFilter.size + ' 个标签 · 匹配 ' + shown + ' / ' + total + ' 条';
+    }
+    if (el.tagclear) el.tagclear.disabled = !tagFilterActive();
+  }
+
+  function syncTagPanel() {
+    syncTagFilterButton();
+    if (el.tagpanel && !el.tagpanel.hidden) {
+      refreshTagCounts();
+      renderTagOptions();
+      renderTagSelected();
+    }
+    syncTagStatus();
+  }
+
+  function setTagPanelOpen(open, restoreFocus) {
+    if (!el.tagpanel || !el.tagfilter) return;
+    el.tagpanel.hidden = !open;
+    el.tagfilter.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      refreshTagCounts();
+      renderTagOptions();
+      renderTagSelected();
+      syncTagStatus();
+      if (el.tagsearch && isDesktop()) el.tagsearch.focus();
+    } else if (restoreFocus) {
+      el.tagfilter.focus();
+    }
+  }
+
+  /* applying a selection re-renders the board only: no fetch, no read mark, no write */
+  function applyTagFilterChange() {
+    saveTagFilter();
+    syncTagFilterButton();
+    renderTagSelected();
+    if (el.tagpanel && !el.tagpanel.hidden) renderTagOptions();
+    syncTagStatus();
+    if (S.data) {
+      hoverGuard = true;
+      window.clearTimeout(hoverTimer);
+      window.clearTimeout(closeTimer);
+      S.anchor = null;   /* rows changed: a remembered reading anchor may no longer be listed */
+      render(null, null);
+      updateCounts();
+    }
+  }
+
+  function toggleTag(name) {
+    if (typeof name !== 'string' || !name) return;
+    if (S.tagFilter.has(name)) S.tagFilter.delete(name);
+    else S.tagFilter.add(name);
+    applyTagFilterChange();
+  }
+
+  function clearTagFilter() {
+    if (!tagFilterActive()) return;
+    S.tagFilter.clear();
+    applyTagFilterChange();
   }
 
   /* --------------------------------------------------------------- rendering */
@@ -1017,7 +1258,9 @@
   }
 
   function render(prevRects, newIds) {
-    S.rows = (S.data ? S.data.topics : []).map((t, i) => ({ t: t, row: i + 1 }));
+    /* U10: the tag filter drops whole rows, so a surviving topic keeps the same row in every
+       column and the 全部 / 精选 / 收藏 alignment still means what it did. */
+    S.rows = visibleTopics().map((t, i) => ({ t: t, row: i + 1 }));
     el.board.dataset.tab = S.tab;
     /* gap: one shared grid, every topic sits at its own row index and the other
        two cells of that row stay as empty slots. compact: three independent
@@ -1108,10 +1351,11 @@
   }
 
   function updateCounts() {
-    const topics = S.data ? S.data.topics : [];
+    const topics = visibleTopics();
     const picked = topics.filter((t) => t.state === 'picked').length;
+    const ids = new Set(topics.map((t) => t.id));
     let bookmarked = 0;
-    S.queue.forEach((id) => { if (S.topics.has(id)) bookmarked += 1; });
+    S.queue.forEach((id) => { if (ids.has(id)) bookmarked += 1; });
     el.cAll.textContent = String(topics.length);
     el.cTotal.textContent = String(topics.length);
     el.cPicked.textContent = String(picked);
@@ -1174,6 +1418,7 @@
     render(prevRects, newIds);
     updateCounts();
     updateHeader();
+    syncTagPanel();
     if (S.openId && !S.topics.has(S.openId)) closeDrawer(false);
   }
 
@@ -1920,6 +2165,12 @@
 
   document.addEventListener('keydown', (ev) => {
     lastInput = 'keyboard';
+    /* U10: an open tag panel takes Escape first; a second Escape reaches the preview */
+    if (ev.key === 'Escape' && el.tagpanel && !el.tagpanel.hidden) {
+      ev.preventDefault();
+      setTagPanelOpen(false, true);
+      return;
+    }
     if (ev.key === 'Escape' && S.openId) {
       ev.preventDefault();
       closeDrawer(true);
@@ -1966,6 +2217,44 @@
 
   /* opening the original link counts as reading even when no body was fetched */
   el.dLink.addEventListener('click', () => { if (S.openId) markRead(S.openId, true, true); });
+
+  /* ------------------------------------------------------------ U10 tag filter */
+  if (el.tagfilter) el.tagfilter.addEventListener('click', () => {
+    setTagPanelOpen(el.tagpanel.hidden, false);
+  });
+
+  if (el.tagclose) el.tagclose.addEventListener('click', () => setTagPanelOpen(false, true));
+
+  if (el.tagclear) el.tagclear.addEventListener('click', () => clearTagFilter());
+
+  if (el.taglist) el.taglist.addEventListener('click', (ev) => {
+    const btn = ev.target.closest ? ev.target.closest('.tagopt') : null;
+    if (!btn) return;
+    toggleTag(btn.dataset.tag);
+    /* the option list was rebuilt: keep keyboard focus on the same tag */
+    const again = Array.from(el.taglist.querySelectorAll('.tagopt')).find((b) => b.dataset.tag === btn.dataset.tag);
+    if (again && lastInput === 'keyboard') again.focus();
+  });
+
+  if (el.tagselected) el.tagselected.addEventListener('click', (ev) => {
+    const btn = ev.target.closest ? ev.target.closest('.tagchip__x') : null;
+    if (!btn) return;
+    if (S.tagFilter.has(btn.dataset.tag)) toggleTag(btn.dataset.tag);
+  });
+
+  if (el.tagsearch) el.tagsearch.addEventListener('input', () => {
+    S.tagQuery = el.tagsearch.value || '';
+    renderTagOptions();
+  });
+
+  /* a click outside the panel and its toggle collapses the panel (the click still does its
+     own job, e.g. dismissing a preview) */
+  document.addEventListener('click', (ev) => {
+    if (!el.tagpanel || el.tagpanel.hidden) return;
+    const target = ev.target;
+    if (target && target.closest && target.closest('#tagpanel, #tagfilter')) return;
+    setTagPanelOpen(false, false);
+  });
 
   el.density.addEventListener('click', () => {
     /* A genuine scroll can outrun the 140 ms trailing sample: the reader's last scroll may still
@@ -2292,6 +2581,8 @@
   async function init() {
     initFromUrl();
     refreshAuthUi();
+    S.tagFilter = loadTagFilter();
+    syncTagFilterButton();
     S.seen = readIds(CFG.lsSeen);
     S.read = loadRead();
     renderSkeleton();
