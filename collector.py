@@ -82,8 +82,18 @@ class Collector:
         self.last_list_source = "direct"
 
     # ------------------------------------------------------------------ utilities
+    def _want_images(self) -> bool:
+        """Inspect OP images for future_flex OR Gemini Decision 1 (multimodal)."""
+        if self.cfg.get('future_flex', {}).get('images_enabled') is True:
+            return True
+        try:
+            from decision_filter import is_decision_filter_config
+            return is_decision_filter_config(self.cfg)
+        except Exception:
+            return False
+
     def _image_fields(self, html):
-        if self.cfg.get('future_flex', {}).get('images_enabled') is not True:
+        if not self._want_images():
             return {}
         if not isinstance(html, str):
             return {'images_inspected': False, 'image_inspection_pending': True}
@@ -355,7 +365,10 @@ class Collector:
         op = next((post for post in posts if post.get('post_number') == 1), {})
         body = html_to_text(op.get("cooked") or "")
         cap = int(self.cfg["fetch"]["body_cap"])
-        return {
+        from hot_comments import extract_media_refs, select_hot_comments
+        hot = select_hot_comments(posts)
+        media = extract_media_refs(posts)
+        payload = {
             "body_text": body[:cap],
             **self._image_fields(op.get('cooked')),
             "title": html_mod.unescape(blob.get("title") or "").strip(),
@@ -364,7 +377,11 @@ class Collector:
             "reply_count": blob.get("reply_count"),
             "views": blob.get("views"),
             "like_count": blob.get("like_count"),
+            "hot_comments": hot,
         }
+        if media:
+            payload["media"] = media
+        return payload
 
     def ensure_details(self, topic_ids: list[int]) -> dict:
         """Fetch OP bodies for topics that need them. Paced; jina as fallback.
@@ -460,10 +477,14 @@ class Collector:
                         break
                     time.sleep(float(cfg_fetch.get("detail_delay_s", 2.2)))
                     continue
+            persist_keys = (
+                'images', 'images_omitted', 'images_inspected', 'image_inspection_pending',
+                'hot_comments', 'media',
+            )
             self.store.set_fields(
                 tid,
                 body_text=(topic.get('body_text') or '') if topic.get('detail_fetched') and detail.get('images_inspected') is False else (detail.get("body_text") or ""),
-                **{k: detail[k] for k in ('images', 'images_omitted', 'images_inspected', 'image_inspection_pending') if k in detail},
+                **{k: detail[k] for k in persist_keys if k in detail},
                 detail_fetched=True,
                 detail_source="jina" if via_jina and detail else "direct",
             )

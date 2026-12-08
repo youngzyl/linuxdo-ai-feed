@@ -1,11 +1,16 @@
 """Configuration and secret resolution for linuxdo-ai-feed.
 
-Secret resolution order for the CommandCode API key (the only secret this app needs):
-  1. environment variable `commandcode_apikey`  (any case, e.g. COMMANDCODE_APIKEY)
-  2. environment variable `COMMANDCODE_API_KEY`
-  3. `.env` file in the project root (`commandcode_apikey=...`)
-  4. dev-only pool fallback: env `LINUXDO_AI_ALLOW_POOL_KEY=1` -> ~/.hermes/auth.json
-The key value is never logged, never returned by an endpoint, never written to state.
+Secret resolution:
+  CommandCode filter key:
+    1. environment variable `commandcode_apikey`  (any case, e.g. COMMANDCODE_APIKEY)
+    2. environment variable `COMMANDCODE_API_KEY`
+    3. `.env` file in the project root (`commandcode_apikey=...`)
+    4. dev-only pool fallback: env `LINUXDO_AI_ALLOW_POOL_KEY=1` -> ~/.hermes/auth.json
+  Gemini Decision 1 filter key (when filter.provider is gemini_decision):
+    1. environment variable `GEMINI_API_KEY`
+    2. environment variable `GOOGLE_API_KEY`
+    (see decision_filter.resolve_gemini_api_key)
+Key values are never logged, never returned by an endpoint, never written to state.
 """
 from __future__ import annotations
 
@@ -62,6 +67,9 @@ DEFAULTS: dict = {
     },
     "filter": {
         "enabled": True,
+        # provider: "commandcode" (chat completions) or "gemini_decision" (Decisions API).
+        # Selection also triggers when model == "gemini-decision-1" (see decision_filter).
+        "provider": "commandcode",
         "base_url": "https://api.commandcode.ai/provider/v1",
         "model": "deepseek/deepseek-v4.1-flash",
         "prompt_version": "v1",
@@ -87,7 +95,14 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def load_config(path: Path | None = None) -> dict:
-    path = Path(path) if path else ROOT / "config.json"
+    """Load config.json (or LINUXDO_AI_CONFIG / LINUXDO_AI_CONFIG_FILE override)."""
+    if path is None:
+        _, override = env_ci("LINUXDO_AI_CONFIG")
+        if not override:
+            _, override = env_ci("LINUXDO_AI_CONFIG_FILE")
+        path = Path(override) if override else ROOT / "config.json"
+    else:
+        path = Path(path)
     if path.exists():
         try:
             cfg = _deep_merge(DEFAULTS, json.loads(path.read_text(encoding="utf-8")))
@@ -107,6 +122,9 @@ def _apply_env_overrides(cfg: dict) -> dict:
     _, model = env_ci("LINUXDO_AI_FILTER_MODEL")
     if model:
         cfg["filter"]["model"] = model
+    _, provider = env_ci("LINUXDO_AI_FILTER_PROVIDER")
+    if provider:
+        cfg["filter"]["provider"] = provider
     _, interval = env_ci("LINUXDO_AI_INTERVAL_MINUTES")
     if interval:
         try:
@@ -208,6 +226,13 @@ def redact(text: str | None) -> str | None:
     key, _ = resolve_api_key()
     if key and len(key) > 8:
         out = out.replace(key, "<redacted>")
+    try:
+        from decision_filter import resolve_gemini_api_key
+        gkey, _ = resolve_gemini_api_key()
+        if gkey and len(gkey) > 8:
+            out = out.replace(gkey, "<redacted>")
+    except Exception:
+        pass
     token, _ = owner_token()
     if token and len(token) > 3:
         out = out.replace(token, "<redacted>")

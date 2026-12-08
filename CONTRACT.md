@@ -100,10 +100,25 @@ unique per column, so row *i* still lines up across all three columns.
   "reply_count": 0,
   "views": 30,
   "category": "Develop",
-  "tags": ["人工智能", "纯水"]
+  "tags": ["人工智能", "纯水"],
+  "hot_comments": [
+    {
+      "post_number": 7,
+      "username": "alice",
+      "like_count": 12,
+      "reply_count": 3,
+      "score": 42.5,
+      "heat": 141,
+      "excerpt": "plain text of a high-heat reply, <=280 chars"
+    }
+  ]
 }
 ```
 
+* Optional `hot_comments`: top replies by **heat** (`like_count*10 + reply_count*3 + max(score,0)`),
+  OP excluded, newest wins ties. Present on `/api/state` rows when the collector stored them, and
+  always included on `/api/topic/<id>` when available. Preview UI field id: `#d-hot` / `#d-hotlist`
+  (class `drawer__hot`). Decision 1 uses the same rows as judgment context only (no summarization).
 * The only route that returns an OP body. The reader calls it when an **explicit** drawer open
   starts (never for a hover/focus preview), caches the answer in memory (bounded, oldest
   evicted first) and keeps the excerpt - or an honest loading line - on screen until the body
