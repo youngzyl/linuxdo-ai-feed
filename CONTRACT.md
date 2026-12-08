@@ -395,3 +395,26 @@ drawer, marks read, fetches, or touches the pin.
 The scrim strip above the sheet (the top ~4vh in reading mode) still closes on tap in both
 sizes, and 关闭/Escape semantics are unchanged. On desktop the drawer remains the 400px right
 panel with the 44vh body cap and no visible toggle. Mobile body text is 16px/1.78 (serif).
+
+## U10 — board list filter by linux.do topic tags
+
+A 「标签」 button in the masthead tools (desktop and mobile) opens an in-flow panel between the
+masthead and the board. The panel lists the distinct tags present in the **loaded** `/api/state`
+payload with topic counts (most frequent first), plus a search box to narrow that list. The
+reader can select one or more tags; a topic stays in the list when it carries **any** selected
+tag (OR). 清除筛选 (or removing every selected chip) shows everything again.
+
+- The same filtered row list feeds all three columns (全部 / 精选 / 收藏), so a surviving topic
+  keeps one shared row and the desktop row alignment is unchanged. The header counts
+  (全部 / 精选 / 收藏) describe the filtered list while a selection is active.
+- Empty state: when the selection removes every row, one notice reads
+  「没有带所选标签的帖子。」 in the first visible column (it moves to 精选 when the desktop 全部
+  lane is collapsed).
+- Persistence: browser-local `localStorage` key `linuxdo-ai.tag-filter` (JSON array of tag
+  strings), next to the other UI preferences. A stored tag missing from the current snapshot
+  stays listed with count 0 so it can be removed.
+- List UX only: the filter is computed client-side from the `tags` field already in the state
+  payload. It never calls the API, never writes, never marks read, and does not touch
+  collection, scoring or the Decision pipeline. No API helper was added.
+- The panel closes with 收起, a click outside it, or `Esc`; `Esc` closes an open tag panel first
+  and reaches a pinned preview only on the next press.
