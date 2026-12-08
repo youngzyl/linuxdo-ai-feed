@@ -132,6 +132,8 @@
     dCat: $('#d-cat'),
     dReason: $('#d-reason'),
     dSummary: $('#d-summary'),
+    dHot: $('#d-hot'),
+    dHotlist: $('#d-hotlist'),
     dBody: $('#d-body'),
     dBodyNote: $('#d-bodynote'),
     dQueue: $('#d-queue'),
@@ -1332,6 +1334,13 @@
       .then((data) => {
         if (!ownsSlot(id, req)) return;        /* replaced or stale snapshot: never touch it */
         const text = (data && typeof data.body_text === 'string') ? data.body_text : '';
+        if (data && Array.isArray(data.hot_comments)) {
+          const curHot = S.topics.get(id);
+          if (curHot) {
+            curHot.hot_comments = data.hot_comments;
+            if (S.openId === id) renderHotComments(curHot);
+          }
+        }
         if (!text) {
           /* the list said there is a body and the read says otherwise: stop promising one */
           const cur = S.topics.get(id);
@@ -1378,6 +1387,35 @@
     markRead(id, true);
   }
 
+  function renderHotComments(t) {
+    if (!el.dHot || !el.dHotlist) return;
+    const rows = (t && Array.isArray(t.hot_comments)) ? t.hot_comments : [];
+    el.dHotlist.textContent = '';
+    if (!rows.length) {
+      el.dHot.hidden = true;
+      return;
+    }
+    el.dHot.hidden = false;
+    rows.forEach((row) => {
+      if (!row || typeof row !== 'object') return;
+      const li = document.createElement('li');
+      li.className = 'drawer__hotitem';
+      const meta = document.createElement('p');
+      meta.className = 'drawer__hotmeta';
+      const user = row.username ? ('@' + String(row.username)) : '@-';
+      const likes = (row.like_count != null) ? row.like_count : 0;
+      const replies = (row.reply_count != null) ? row.reply_count : 0;
+      const heat = (row.heat != null) ? row.heat : 0;
+      meta.textContent = user + ' · 赞 ' + likes + ' · 回复 ' + replies + ' · 热度 ' + heat;
+      const excerpt = document.createElement('p');
+      excerpt.className = 'drawer__hotexcerpt';
+      excerpt.textContent = String(row.excerpt || '').trim() || '（无正文）';
+      li.appendChild(meta);
+      li.appendChild(excerpt);
+      el.dHotlist.appendChild(li);
+    });
+  }
+
   function fillDrawer(t) {
     if (!t) return;
     el.dState.textContent = '预览 · ' + (STATE_LABEL[t.state] || t.state);
@@ -1405,6 +1443,8 @@
     } else {
       el.dFilter.hidden = true;
     }
+
+    renderHotComments(t);
 
     /* the body if it is cached, else the excerpt, else the existing notice; ensureBody()
        fills it in once an explicit open has asked for it */
