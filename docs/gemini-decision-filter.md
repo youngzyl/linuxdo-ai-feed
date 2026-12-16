@@ -1,14 +1,14 @@
 # Gemini Decision 1 filter path
 
 Re-host default for the shared-box writer. Selects Decisions API model
-`gemini-decision-1` instead of CommandCode chat completions.
+`gemini-decision-2` instead of CommandCode chat completions.
 
 ## Selection
 
 `pipeline._build_filter` uses `decision_filter.DecisionFilter` when:
 
 - `filter.provider` is `gemini_decision` / `gemini-decision` / `gemini`, or
-- `filter.model` is `gemini-decision-1`
+- `filter.model` is `gemini-decision-2` (legacy `gemini-decision-1` still selects this path)
 
 Otherwise the existing CommandCode `Filter` remains. `future_flex` is unchanged
 and stays off unless explicitly enabled (not part of this re-host).
@@ -18,7 +18,7 @@ and stays off unless explicitly enabled (not part of this re-host).
 - **Committed** `config.json`: still `provider: commandcode` so clones keep the
   historical default.
 - **Runtime** `/workspace/linuxdo-ai-feed-runtime/config.json`: `provider:
-  gemini_decision`, `model: gemini-decision-1`, `prompt_version: v1-decision1`.
+  gemini_decision`, `model: gemini-decision-2`, `prompt_version: v1-decision1`.
 - Env overrides: `LINUXDO_AI_FILTER_PROVIDER`, `LINUXDO_AI_FILTER_MODEL`,
   key via `GEMINI_API_KEY` (or `GOOGLE_API_KEY`).
 
@@ -33,7 +33,7 @@ One `decisions.create` call per topic with three questions on shared input:
 | `category` | choice among Chinese labels (+ `其他`) |
 | `reason` / `summary` | templated Chinese from valuable+category+title+score |
 
-Provider metadata: `model=gemini-decision-1`, `provider=gemini`,
+Provider metadata: `model=gemini-decision-2`, `provider=gemini`,
 `prompt_version=v1-decision1`.
 
 ## Hot comments

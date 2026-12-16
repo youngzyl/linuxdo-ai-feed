@@ -1,6 +1,6 @@
 """Gemini Decision 1 filter path for linux.do topic judging.
 
-Uses Google Decisions API (`gemini-decision-1`) instead of CommandCode chat
+Uses Google Decisions API (`gemini-decision-2`) instead of CommandCode chat
 completions. Decision 1 returns calibrated probabilities with **zero output
 tokens** — no free-text reason/summary from the model — so this module maps
 noul/choice/score answers into the CONTRACT topic `filter` shape and fills
@@ -29,7 +29,7 @@ from filter import (
 )
 from store import now_iso
 
-MODEL_ID = "gemini-decision-1"
+MODEL_ID = "gemini-decision-2"
 PROVIDER = "gemini"
 PROMPT_VERSION = "v1-decision1"
 # Align with filter.VALUABLE_MIN_SCORE / SYSTEM_PROMPT: >= 60 is valuable.
@@ -317,7 +317,7 @@ class InvalidDecisionResponse(RuntimeError):
 
 
 class DecisionFilter:
-    """Filter-compatible runner backed by gemini-decision-1."""
+    """Filter-compatible runner backed by gemini-decision-2."""
 
     def __init__(self, cfg: dict, store, logger):
         self.cfg = cfg
@@ -672,6 +672,6 @@ def is_decision_filter_config(cfg: dict | None) -> bool:
     model = str(filt.get("model") or "").strip().lower()
     if provider in {"gemini_decision", "gemini-decision", "gemini"}:
         return True
-    if model in {MODEL_ID, "gemini-decision-1"}:
+    if model in {MODEL_ID, "gemini-decision-1", "gemini-decision-2"}:
         return True
     return False

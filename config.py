@@ -73,7 +73,7 @@ DEFAULTS: dict = {
     "filter": {
         "enabled": True,
         # provider: "commandcode" (chat completions) or "gemini_decision" (Decisions API).
-        # Selection also triggers when model == "gemini-decision-1" (see decision_filter).
+        # Selection also triggers when model is gemini-decision-1/2 (see decision_filter).
         "provider": "commandcode",
         "base_url": "https://api.commandcode.ai/provider/v1",
         "model": "deepseek/deepseek-v4.1-flash",

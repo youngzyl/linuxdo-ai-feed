@@ -63,7 +63,7 @@ class DecisionFilterMultimodalTests(unittest.TestCase):
         self.cfg["filter"] = {
             "enabled": True,
             "provider": "gemini_decision",
-            "model": "gemini-decision-1",
+            "model": "gemini-decision-2",
             "prompt_version": "v1-decision1",
             "batch_size": 8,
             "body_chars": 1200,

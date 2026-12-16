@@ -77,7 +77,7 @@ class MappingTests(unittest.TestCase):
         v = df.map_answers_to_verdict(fake_answers(choice="模型发布"), topic())
         self.assertEqual(v["category"], "模型发布")
         self.assertEqual(v["provider"], "gemini")
-        self.assertEqual(v["model"], "gemini-decision-1")
+        self.assertEqual(v["model"], "gemini-decision-2")
         self.assertEqual(v["prompt_version"], "v1-decision1")
         self.assertIn("有价值", v["reason"])
         self.assertIn("模型发布", v["summary"])
@@ -122,7 +122,7 @@ class DecisionFilterRunTests(unittest.TestCase):
         self.cfg["filter"] = {
             "enabled": True,
             "provider": "gemini_decision",
-            "model": "gemini-decision-1",
+            "model": "gemini-decision-2",
             "prompt_version": "v1-decision1",
             "batch_size": 8,
             "body_chars": 1200,
@@ -167,7 +167,7 @@ class DecisionFilterRunTests(unittest.TestCase):
         rejected = by_title["纯水闲聊今天天气"]
         self.assertTrue(picked["filter"]["valuable"])
         self.assertEqual(picked["filter"]["provider"], "gemini")
-        self.assertEqual(picked["filter"]["model"], "gemini-decision-1")
+        self.assertEqual(picked["filter"]["model"], "gemini-decision-2")
         self.assertEqual(picked["state"], "picked")
         self.assertFalse(rejected["filter"]["valuable"])
         self.assertEqual(rejected["state"], "rejected")
@@ -194,6 +194,7 @@ class DecisionFilterRunTests(unittest.TestCase):
 
     def test_is_decision_filter_config(self):
         self.assertTrue(df.is_decision_filter_config({"filter": {"provider": "gemini_decision"}}))
+        self.assertTrue(df.is_decision_filter_config({"filter": {"model": "gemini-decision-2"}}))
         self.assertTrue(df.is_decision_filter_config({"filter": {"model": "gemini-decision-1"}}))
         self.assertFalse(df.is_decision_filter_config({"filter": {"provider": "commandcode"}}))
 
