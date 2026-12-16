@@ -275,6 +275,47 @@ def map_answers_to_verdict(
     }
 
 
+def _usable_number(value: Any) -> bool:
+    """True when mapped_score_from_rubric() would read a finite number from value."""
+    if value is None:
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    return number == number  # NaN
+
+
+def answers_have_usable_signal(answers: Any) -> bool:
+    """True when at least one of the three Decision answers carries a usable value.
+
+    Usable: a finite noul P(yes), a finite rubric score, or a non-empty category
+    choice. Partial answers (some questions missing) stay usable and keep the
+    existing degradation in map_answers_to_verdict(). Empty / missing / malformed
+    answers, or answers whose values are all unusable, carry no judgment: mapping
+    them would silently yield score 0 / not valuable, so callers must treat them
+    as a failed response instead.
+    """
+    if answers is None:
+        return False
+    if not isinstance(answers, dict):
+        try:
+            answers = dict(answers)
+        except Exception:
+            return False
+    noul_p = _answer_field(answers.get("valuable"), "noul")
+    expected = _answer_field(answers.get("score"), "score")
+    choice = _answer_field(answers.get("category"), "choice")
+    noul_ok = isinstance(noul_p, (int, float)) and noul_p == noul_p
+    if noul_ok or _usable_number(expected):
+        return True
+    return isinstance(choice, str) and bool(choice.strip())
+
+
+class InvalidDecisionResponse(RuntimeError):
+    """Decision 1 answered, but with no usable answers (not persisted)."""
+
+
 class DecisionFilter:
     """Filter-compatible runner backed by gemini-decision-1."""
 
@@ -451,10 +492,11 @@ class DecisionFilter:
             total_tokens = getattr(usage, "total_tokens", None)
             if total_tokens is None and isinstance(usage, dict):
                 total_tokens = usage.get("total_tokens")
+        usable = answers_have_usable_signal(answers)
         self._record_stats(
             {
                 "topic_id": topic.get("id"),
-                "ok": True,
+                "ok": usable,
                 "model": self._model(),
                 "prompt_version": self._prompt_version(),
                 "latency_ms": latency_ms,
@@ -462,8 +504,13 @@ class DecisionFilter:
                 "total_tokens": total_tokens,
                 "hot_comments": len(topic.get("hot_comments") or []),
                 **media_meta,
+                **({} if usable else {"error": "invalid decision response: no usable answers"}),
             }
         )
+        if not usable:
+            # Do not map/persist: the topic keeps its current verdict state and stays
+            # eligible for a later cycle. No retry here (the paid call already ran).
+            raise InvalidDecisionResponse("invalid decision response: no usable answers")
         verdict = map_answers_to_verdict(
             answers,
             topic,
