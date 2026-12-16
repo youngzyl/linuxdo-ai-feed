@@ -144,7 +144,7 @@ def record_request(
         "at": event.get("at") or now_iso(),
         "topic_id": event.get("topic_id"),
         "ok": bool(event.get("ok")),
-        "model": event.get("model") or "gemini-decision-1",
+        "model": event.get("model") or "gemini-decision-2",
         "latency_ms": event.get("latency_ms"),
         "input_tokens": event.get("input_tokens"),
         "total_tokens": event.get("total_tokens"),
